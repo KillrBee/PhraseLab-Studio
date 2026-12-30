@@ -166,8 +166,13 @@ class VoiceActivityDetector:
             hop_length=self.hop_length,
         ).squeeze()
 
-        # Convert to dB
-        rms_db = _librosa.amplitude_to_db(rms, ref=np.max)
+        # Handle silence: if max RMS is essentially zero, all frames are unvoiced
+        if np.max(rms) < 1e-10:
+            return np.zeros(len(rms), dtype=bool)
+
+        # Convert to dB using a fixed reference to avoid issues with quiet audio
+        # Use a small epsilon to avoid log(0)
+        rms_db = _librosa.amplitude_to_db(rms, ref=1.0)
 
         # Threshold
         voiced = rms_db >= self.threshold_db

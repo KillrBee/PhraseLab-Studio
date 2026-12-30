@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openvocal"
-version = "0.1.0"
+version = "0.3.0"
 description = "Open-source vocal pitch correction with visual blob editing"
 readme = "README.md"
 license = {text = "MIT"}
@@ -30,8 +30,11 @@ classifiers = [
 dependencies = [
     "PyQt6>=6.4.0",
     "numpy>=1.24.0",
-    "torch>=2.0.0",
-    "torchcrepe>=0.0.22",
+    "onnxruntime>=1.22",
+    "praat-parselmouth>=0.4.6",
+    "scipy>=1.15",
+    "scikit-learn>=1.4",
+    "sounddevice>=0.5",
     "librosa>=0.10.0",
     "soundfile>=0.12.0",
     "resampy>=0.4.0",
@@ -39,6 +42,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+neural = ["torch>=2.0", "torchcrepe>=0.0.22"]
 dev = [
     "pytest>=7.0.0",
     "pytest-qt>=4.2.0",
@@ -51,9 +55,9 @@ dev = [
 openvocal = "openvocal.__main__:main"
 
 [project.urls]
-Homepage = "https://github.com/openvocal/openvocal"
-Repository = "https://github.com/openvocal/openvocal"
-Issues = "https://github.com/openvocal/openvocal/issues"
+Homepage = "https://github.com/KillrBee/OpenVocal"
+Repository = "https://github.com/KillrBee/OpenVocal"
+Issues = "https://github.com/KillrBee/OpenVocal/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -64,11 +68,13 @@ target-version = ["py310", "py311", "py312"]
 
 [tool.ruff]
 line-length = 88
-target-version = "py311"
+target-version = "py310"
+
+[tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "C4"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.10"
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true

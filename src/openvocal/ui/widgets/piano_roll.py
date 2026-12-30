@@ -3,20 +3,18 @@
 from __future__ import annotations
 
 from typing import Optional
-import math
 
-from PyQt6.QtCore import Qt, QRectF, QTimer, pyqtSignal
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtCore import QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (
-    QPainter,
-    QPen,
-    QBrush,
     QColor,
-    QMouseEvent,
-    QPaintEvent,
-    QResizeEvent,
     QFont,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QResizeEvent,
 )
+from PyQt6.QtWidgets import QWidget
 
 from openvocal.utils.coordinates import ViewTransform
 
@@ -78,9 +76,6 @@ class PianoRoll(QWidget):
 
         # Black key semitones within octave
         black_keys = {1, 3, 6, 8, 10}
-
-        # Note names
-        note_names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
         # Calculate visible MIDI range
         top_midi = self.view_transform.y_to_midi(0)
@@ -217,28 +212,31 @@ class SineGenerator:
         self._sample_rate = 44100
         self._amplitude = 0.3
 
-        self._init_audio()
+    def play(self, frequency):
+        import numpy as np
+        import sounddevice as sd
 
-    def _init_audio(self) -> None:
-        """Initialize audio output."""
-        try:
-            # Try to use the Rust engine for audio
-            from openvocal_engine import AudioEngine
-            # For now, we'll skip actual implementation
-            # A real implementation would use a separate simple stream
-            pass
-        except ImportError:
-            pass
-
-    def play(self, frequency: float) -> None:
-        """Start playing a frequency."""
-        self._frequency = frequency
-        self._playing = True
-        # Actual playback would be implemented here
-
-    def stop(self) -> None:
-        """Stop playing."""
-        self._playing = False
-
-    def __del__(self):
         self.stop()
+        sr = 44100
+        pos = 0
+
+        def fill(out, frames, timing, status):
+            nonlocal pos
+            time = np.arange(pos, pos + frames) / sr
+            out[:] = (
+                0.065
+                * np.sin(2 * np.pi * frequency * time)
+                * np.minimum(1, time / 0.012)
+            )[:, None]
+            pos += frames
+
+        try:
+            self._stream = sd.OutputStream(samplerate=sr, channels=2, callback=fill)
+            self._stream.start()
+        except Exception:
+            self.stop()
+
+    def stop(self):
+        if self._stream:
+            self._stream.close()
+            self._stream = None

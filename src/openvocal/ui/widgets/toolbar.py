@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import pyqtSignal, Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QWidget,
-    QHBoxLayout,
-    QToolButton,
     QButtonGroup,
-    QLabel,
-    QSlider,
     QComboBox,
     QFrame,
+    QHBoxLayout,
+    QLabel,
+    QSlider,
+    QToolButton,
+    QWidget,
 )
-from PyQt6.QtGui import QIcon
 
 from openvocal.ui.widgets.pitch_canvas import EditTool, SnapMode
 
@@ -50,7 +49,11 @@ class EditorToolbar(QWidget):
         self.tool_group.setExclusive(True)
 
         tools = [
-            (EditTool.MAIN, "Main", "Context-sensitive tool (1)\nCenter: Pitch\nEdges: Time Stretch"),
+            (
+                EditTool.MAIN,
+                "Main",
+                "Context-sensitive tool (1)\nCenter: Pitch\nEdges: Time Stretch",
+            ),
             (EditTool.PITCH, "Pitch", "Pitch adjustment only (2)"),
             (EditTool.TIME, "Time", "Time stretch only (3)"),
             (EditTool.SPLIT, "Split", "Split notes (4)"),
@@ -80,7 +83,7 @@ class EditorToolbar(QWidget):
         self.correct_slider = QSlider(Qt.Orientation.Horizontal)
         self.correct_slider.setRange(0, 100)
         self.correct_slider.setValue(100)
-        self.correct_slider.setFixedWidth(80)
+        self.correct_slider.setFixedWidth(100)
         self.correct_slider.setToolTip("Pitch correction intensity (0-100%)")
         layout.addWidget(self.correct_slider)
 
@@ -92,7 +95,9 @@ class EditorToolbar(QWidget):
 
         self.correct_btn = QToolButton()
         self.correct_btn.setText("Apply")
-        self.correct_btn.setToolTip("Apply pitch correction to selected notes (Ctrl+Shift+P)")
+        self.correct_btn.setToolTip(
+            "Apply pitch correction to selected notes (Ctrl+Shift+P)"
+        )
         self.correct_btn.setFixedSize(45, 28)
         self.correct_btn.clicked.connect(self._on_correct_clicked)
         layout.addWidget(self.correct_btn)
@@ -108,17 +113,17 @@ class EditorToolbar(QWidget):
         self.snap_combo.addItem("Chromatic", SnapMode.CHROMATIC)
         self.snap_combo.addItem("Scale", SnapMode.SCALE)
         self.snap_combo.setCurrentIndex(1)  # Chromatic by default
-        self.snap_combo.setFixedWidth(85)
+        self.snap_combo.setFixedWidth(102)
         self.snap_combo.setToolTip("Pitch snapping mode")
         self.snap_combo.currentIndexChanged.connect(self._on_snap_changed)
         layout.addWidget(self.snap_combo)
 
         # Scale selector (enabled when Snap=Scale)
         self.scale_root_combo = QComboBox()
-        roots = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+        roots = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
         for i, root in enumerate(roots):
             self.scale_root_combo.addItem(root, i)
-        self.scale_root_combo.setFixedWidth(50)
+        self.scale_root_combo.setFixedWidth(64)
         self.scale_root_combo.setEnabled(False)
         self.scale_root_combo.currentIndexChanged.connect(self._on_scale_changed)
         layout.addWidget(self.scale_root_combo)
@@ -128,7 +133,7 @@ class EditorToolbar(QWidget):
         self.scale_type_combo.addItem("Minor", "minor")
         self.scale_type_combo.addItem("Pentatonic", "pentatonic")
         self.scale_type_combo.addItem("Blues", "blues")
-        self.scale_type_combo.setFixedWidth(80)
+        self.scale_type_combo.setFixedWidth(100)
         self.scale_type_combo.setEnabled(False)
         self.scale_type_combo.currentIndexChanged.connect(self._on_scale_changed)
         layout.addWidget(self.scale_type_combo)
@@ -138,7 +143,7 @@ class EditorToolbar(QWidget):
         # === Info Label ===
         self.info_label = QLabel("")
         self.info_label.setStyleSheet("color: #aaa;")
-        self.info_label.setMinimumWidth(200)
+        self.info_label.setMinimumWidth(0)
         layout.addWidget(self.info_label)
 
     def _create_separator(self) -> QFrame:
@@ -169,7 +174,7 @@ class EditorToolbar(QWidget):
         self.snap_mode_changed.emit(mode)
 
         # Enable/disable scale selectors
-        scale_enabled = (mode == SnapMode.SCALE)
+        scale_enabled = mode == SnapMode.SCALE
         self.scale_root_combo.setEnabled(scale_enabled)
         self.scale_type_combo.setEnabled(scale_enabled)
 
@@ -181,7 +186,8 @@ class EditorToolbar(QWidget):
 
     def set_info(self, text: str) -> None:
         """Set the info label text."""
-        self.info_label.setText(text)
+        self.info_label.setToolTip(text)
+        self.info_label.setText(text[:15])
 
     def set_tool(self, tool: EditTool) -> None:
         """Programmatically set the active tool."""

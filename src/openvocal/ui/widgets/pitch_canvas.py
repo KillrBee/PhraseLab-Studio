@@ -3,41 +3,34 @@
 from __future__ import annotations
 
 from enum import Enum, auto
-from typing import Optional, List
-import numpy as np
+from typing import Optional
 
-from PyQt6.QtCore import Qt, QRectF, QPointF, pyqtSignal, QTimer
-from PyQt6.QtWidgets import (
-    QGraphicsScene,
-    QGraphicsView,
-    QGraphicsRectItem,
-    QGraphicsPathItem,
-    QGraphicsLineItem,
-    QGraphicsItem,
-    QGraphicsTextItem,
-    QToolTip,
-)
+import numpy as np
+from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (
-    QPainter,
-    QPen,
     QBrush,
     QColor,
-    QPainterPath,
-    QWheelEvent,
-    QMouseEvent,
-    QKeyEvent,
     QFont,
-    QCursor,
+    QPainter,
+    QPainterPath,
+    QPen,
+)
+from PyQt6.QtWidgets import (
+    QGraphicsItem,
+    QGraphicsLineItem,
+    QGraphicsScene,
+    QGraphicsView,
 )
 
-from openvocal.models.project import Project
 from openvocal.models.note_blob import NoteBlob
+from openvocal.models.project import Project
 from openvocal.utils.coordinates import ViewTransform
 
 
 class EditTool(Enum):
     """Available editing tools."""
-    MAIN = auto()      # Context-sensitive main tool (like Melodyne)
+
+    MAIN = auto()  # Context-sensitive main tool (like Melodyne)
     SELECT = auto()
     PITCH = auto()
     TIME = auto()
@@ -47,19 +40,21 @@ class EditTool(Enum):
 
 class DragMode(Enum):
     """Current drag operation mode."""
+
     NONE = auto()
-    PITCH = auto()          # Vertical drag = pitch shift
-    TIME = auto()           # Horizontal drag = time shift
-    STRETCH_LEFT = auto()   # Drag left edge = time stretch
+    PITCH = auto()  # Vertical drag = pitch shift
+    TIME = auto()  # Horizontal drag = time shift
+    STRETCH_LEFT = auto()  # Drag left edge = time stretch
     STRETCH_RIGHT = auto()  # Drag right edge = time stretch
-    MODULATION = auto()     # Modulation/vibrato adjustment
+    MODULATION = auto()  # Modulation/vibrato adjustment
 
 
 class SnapMode(Enum):
     """Pitch snapping modes."""
+
     OFF = auto()
     CHROMATIC = auto()  # Snap to nearest semitone
-    SCALE = auto()      # Snap to scale notes
+    SCALE = auto()  # Snap to scale notes
 
 
 class BlobItem(QGraphicsItem):
@@ -74,12 +69,12 @@ class BlobItem(QGraphicsItem):
     Context-sensitive behavior:
     - Center: Pitch/time adjustment
     - Edges: Time stretching
-    - Top/bottom: Modulation editing
+
     """
 
     # Colors
-    COLOR_BLOB = QColor(100, 149, 237, 180)  # Cornflower blue
-    COLOR_BLOB_SELECTED = QColor(255, 140, 0, 200)  # Dark orange (like Melodyne red)
+    COLOR_BLOB = QColor(55, 174, 162, 220)  # Cornflower blue
+    COLOR_BLOB_SELECTED = QColor(237, 149, 70, 230)  # Dark orange (like Melodyne red)
     COLOR_BLOB_HOVER = QColor(130, 170, 255, 190)
     COLOR_PITCH_CURVE = QColor(255, 255, 255, 220)
     COLOR_PITCH_CURVE_MODIFIED = QColor(255, 200, 100, 220)
@@ -127,14 +122,20 @@ class BlobItem(QGraphicsItem):
 
         # Calculate bounding rect in scene coordinates
         x1 = self.view_transform.time_to_x(self.blob.start_time)
-        x2 = self.view_transform.time_to_x(self.blob.end_time)
+        x2 = self.view_transform.time_to_x(
+            self.blob.start_time + self.blob.stretched_duration
+        )
 
         # Get pitch range for height
         if len(self.blob.original_f0) > 0:
             voiced_f0 = self.blob.original_f0[self.blob.original_f0 > 0]
             if len(voiced_f0) > 0:
-                min_midi = NoteBlob.hz_to_midi(np.min(voiced_f0)) + self.blob.shift_semitones
-                max_midi = NoteBlob.hz_to_midi(np.max(voiced_f0)) + self.blob.shift_semitones
+                min_midi = (
+                    NoteBlob.hz_to_midi(np.min(voiced_f0)) + self.blob.shift_semitones
+                )
+                max_midi = (
+                    NoteBlob.hz_to_midi(np.max(voiced_f0)) + self.blob.shift_semitones
+                )
             else:
                 min_midi = max_midi = self.blob.shifted_midi
         else:
@@ -151,7 +152,7 @@ class BlobItem(QGraphicsItem):
 
     def boundingRect(self) -> QRectF:
         """Return the bounding rectangle."""
-        return self._bounds
+        return self._bounds.adjusted(-1, -19, 1, 1)
 
     def paint(
         self,
@@ -172,7 +173,7 @@ class BlobItem(QGraphicsItem):
         else:
             blob_color = self.COLOR_BLOB
 
-        # 1. Draw anchor rectangle (quantized note target)
+        # Anchor, energy, then continuous pitch.
         self._draw_anchor(painter)
 
         # 2. Draw blob shape (energy envelope)
@@ -181,6 +182,12 @@ class BlobItem(QGraphicsItem):
         # 3. Draw pitch curve
         self._draw_pitch_curve(painter, is_selected)
 
+        if self._bounds.width() > 44:
+            label = NoteBlob.midi_to_note_name(round(self.blob.shifted_midi))
+            painter.setPen(QColor("#ffe0a0" if is_selected else "#b4dbd6"))
+            painter.drawText(
+                QPointF(self._bounds.left() + 2, self._bounds.top() - 3), label
+            )
         # 4. Draw interaction handles if hovered or selected
         if self._is_hovered or is_selected:
             self._draw_handles(painter)
@@ -204,22 +211,12 @@ class BlobItem(QGraphicsItem):
         painter.setBrush(QBrush(self.COLOR_ANCHOR))
         painter.drawRect(anchor_rect)
 
-        # Draw note name on anchor
-        if self._bounds.width() > 40:
-            note_name = NoteBlob.midi_to_note_name(int(self.blob.shifted_midi))
-            painter.setPen(QColor(200, 200, 200, 150))
-            font = QFont()
-            font.setPointSize(8)
-            painter.setFont(font)
-            painter.drawText(
-                anchor_rect.adjusted(4, 0, 0, 0),
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                note_name
-            )
-
     def _draw_blob_shape(self, painter: QPainter, color: QColor) -> None:
         """Draw the blob shape based on amplitude envelope."""
-        if self.blob.amplitude_envelope is None or len(self.blob.amplitude_envelope) == 0:
+        if (
+            self.blob.amplitude_envelope is None
+            or len(self.blob.amplitude_envelope) == 0
+        ):
             # Simple rounded rectangle if no envelope
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(color))
@@ -282,7 +279,7 @@ class BlobItem(QGraphicsItem):
                 continue
 
             x = self._bounds.x() + (i / num_points) * width
-            midi = NoteBlob.hz_to_midi(f0[i])
+            midi = 69 + 12 * np.log2(f0[i] / 440)
             y = self.view_transform.midi_to_y(midi)
 
             if not started:
@@ -337,11 +334,11 @@ class BlobItem(QGraphicsItem):
         painter.setPen(QPen(QColor(255, 255, 255, 80), 1))
         painter.drawLine(
             QPointF(self._bounds.x() + 2, self._bounds.top() + 4),
-            QPointF(self._bounds.x() + 2, self._bounds.bottom() - 4)
+            QPointF(self._bounds.x() + 2, self._bounds.bottom() - 4),
         )
         painter.drawLine(
             QPointF(self._bounds.right() - 2, self._bounds.top() + 4),
-            QPointF(self._bounds.right() - 2, self._bounds.bottom() - 4)
+            QPointF(self._bounds.right() - 2, self._bounds.bottom() - 4),
         )
 
     def _draw_drag_guide(self, painter: QPainter) -> None:
@@ -352,30 +349,21 @@ class BlobItem(QGraphicsItem):
             y = self.view_transform.midi_to_y(midi)
             painter.setPen(QPen(self.COLOR_DRAG_GUIDE, 1, Qt.PenStyle.DashLine))
             painter.drawLine(
-                QPointF(self._bounds.x() - 50, y),
-                QPointF(self._bounds.right() + 50, y)
+                QPointF(self._bounds.x() - 50, y), QPointF(self._bounds.right() + 50, y)
             )
 
     def _get_zone_at_pos(self, pos: QPointF) -> DragMode:
         """Determine which interaction zone the position is in."""
         x = pos.x()
-        y = pos.y()
 
         # Check left edge
-        if x - self._bounds.x() < self.EDGE_ZONE:
+        if x - self._bounds.x() < min(self.EDGE_ZONE, self._bounds.width() * 0.20):
             return DragMode.STRETCH_LEFT
 
         # Check right edge
-        if self._bounds.right() - x < self.EDGE_ZONE:
+        if self._bounds.right() - x < min(self.EDGE_ZONE, self._bounds.width() * 0.20):
             return DragMode.STRETCH_RIGHT
 
-        # Check top/bottom for modulation
-        if y - self._bounds.top() < self.TOP_BOTTOM_ZONE:
-            return DragMode.MODULATION
-        if self._bounds.bottom() - y < self.TOP_BOTTOM_ZONE:
-            return DragMode.MODULATION
-
-        # Center = pitch/time adjustment
         return DragMode.PITCH
 
     def hoverEnterEvent(self, event) -> None:
@@ -459,8 +447,11 @@ class LocalPitchRuler(QGraphicsItem):
         font.setPointSize(10)
         font.setBold(True)
         painter.setFont(font)
-        painter.drawText(rect.adjusted(8, 0, 0, 0),
-                        Qt.AlignmentFlag.AlignVCenter, f"{note_name} {cents_str}¢")
+        painter.drawText(
+            rect.adjusted(8, 0, 0, 0),
+            Qt.AlignmentFlag.AlignVCenter,
+            f"{note_name} {cents_str}¢",
+        )
 
 
 class PitchCanvas(QGraphicsView):
@@ -476,6 +467,8 @@ class PitchCanvas(QGraphicsView):
     """
 
     # Signals
+    seek_requested = pyqtSignal(float)
+    range_requested = pyqtSignal(float, float)
     blob_selected = pyqtSignal(int)  # blob_id
     blob_modified = pyqtSignal(int)  # blob_id
     view_changed = pyqtSignal(float, float)  # y_offset, pixels_per_semitone
@@ -503,6 +496,9 @@ class PitchCanvas(QGraphicsView):
         self._drag_start_value = 0.0
         self._alt_held = False  # Fine-tune mode
 
+        self.band = None
+        self._mark = None
+        self._pan = None
         self._setup_scene()
         self._setup_view()
 
@@ -512,7 +508,7 @@ class PitchCanvas(QGraphicsView):
         self.setScene(self._scene)
 
         # Set initial scene rect
-        self._scene.setSceneRect(0, 0, 10000, 2000)
+        self._scene.setSceneRect(0, 0, 1, 1)
 
         # Playhead line
         self._playhead = QGraphicsLineItem()
@@ -536,14 +532,35 @@ class PitchCanvas(QGraphicsView):
         )
         self.setCacheMode(QGraphicsView.CacheModeFlag.CacheBackground)
 
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
 
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
         self.setMouseTracking(True)
+
+    draft_glide = None
+
+    def drawForeground(self, painter, rect):
+        # The dashed guide is a pitch target. It is independent of hit testing.
+        if self.draft_glide is None or not self.project:
+            return
+        a, b, lo, hi = self.draft_glide
+        v = self.view_transform
+        start = QPointF(v.time_to_x(a), v.midi_to_y(lo))
+        end = QPointF(v.time_to_x(b), v.midi_to_y(hi))
+        painter.save()
+        painter.setPen(QPen(QColor("#10181d"), 3))
+        painter.drawLine(start, end)
+        painter.setPen(QPen(QColor("#ffffff"), 2, Qt.PenStyle.DashLine))
+        painter.drawLine(start, end)
+        painter.setBrush(QColor("#fff4cc"))
+        painter.setPen(QPen(QColor("#10181d"), 1))
+        for point in [start, end]:
+            painter.drawEllipse(point, 4, 4)
+        painter.restore()
 
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
         """Draw piano key background grid."""
@@ -586,6 +603,13 @@ class PitchCanvas(QGraphicsView):
 
         # Draw vertical time grid
         self._draw_time_grid(painter, rect)
+        if self.band:
+            a, b = self.band
+            t = self.view_transform
+            painter.fillRect(
+                QRectF(t.time_to_x(a), 0, (b - a) * t.pixels_per_second, self.height()),
+                QColor(240, 181, 97, 24),
+            )
 
     def _draw_time_grid(self, painter: QPainter, rect: QRectF) -> None:
         """Draw vertical time grid lines."""
@@ -619,6 +643,15 @@ class PitchCanvas(QGraphicsView):
                 painter.setPen(QPen(QColor(45, 45, 50), 1))
 
             painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
+            if (
+                interval * pixels_per_second > 49
+                or abs(time - round(time)) < 0.01
+                and pixels_per_second >= 70
+            ):
+                painter.setPen(QColor("#9aabb9"))
+                painter.drawText(
+                    QPointF(x + 3, 16), f"{int(time // 60)}:{time % 60:04.1f}"
+                )
             time += interval
 
     def set_project(self, project: Project) -> None:
@@ -682,406 +715,267 @@ class PitchCanvas(QGraphicsView):
         self.resetCachedContent()
         self.viewport().update()
 
-    def _snap_pitch(self, midi: float) -> float:
-        """Snap pitch value according to current snap mode."""
+    def _snap_pitch(self, midi):
         if self._snap_mode == SnapMode.OFF:
             return midi
-        elif self._snap_mode == SnapMode.CHROMATIC:
+        if self._snap_mode == SnapMode.CHROMATIC:
             return round(midi)
-        elif self._snap_mode == SnapMode.SCALE:
-            # Find nearest scale note
-            base_note = int(midi)
-            cents = midi - base_note
-
-            for offset in range(7):  # Search within half octave
-                for direction in [0, 1, -1]:
-                    test_note = base_note + offset * direction
-                    relative = (test_note - self._scale_root) % 12
-                    if relative in self._scale_notes:
-                        return float(test_note)
-
-            return round(midi)  # Fallback
-
-        return midi
-
-    def correct_pitch(self, intensity: float = 1.0) -> None:
-        """
-        Apply automatic pitch correction to selected blobs.
-
-        Args:
-            intensity: Correction intensity from 0.0 (none) to 1.0 (full)
-        """
-        if not self.project:
-            return
-
-        for blob in self.project.get_selected_blobs():
-            # Calculate target pitch (quantized)
-            target_midi = self._snap_pitch(blob.quantized_midi or 60)
-            current_midi = blob.shifted_midi
-
-            # Calculate correction
-            correction = (target_midi - current_midi) * intensity
-            blob.shift_semitones += correction
-
-            # Update visual
-            if blob.id in self._blob_items:
-                self._blob_items[blob.id].update_from_blob()
-
-            self.blob_modified.emit(blob.id)
-
-        self.status_message.emit(f"Pitch corrected at {int(intensity * 100)}% intensity")
-
-    def set_midi_range(self, min_midi: int, max_midi: int) -> None:
-        """Set the visible MIDI note range."""
-        center = (min_midi + max_midi) / 2
-        self.view_transform.midi_center = center
-        self._refresh_all_blobs()
-        self.viewport().update()
-
-    def update_view(self) -> None:
-        """Refresh view after external changes."""
-        self._refresh_all_blobs()
-        self.viewport().update()
-
-    def _refresh_all_blobs(self) -> None:
-        """Update all blob items from their data."""
-        for item in self._blob_items.values():
-            item.update_from_blob()
-
-    # === Zoom and Pan ===
-
-    def wheelEvent(self, event: QWheelEvent) -> None:
-        """Handle mouse wheel for zoom and scroll."""
-        modifiers = event.modifiers()
-        delta = event.angleDelta().y()
-
-        if modifiers & Qt.KeyboardModifier.ControlModifier:
-            # Horizontal zoom
-            factor = 1.1 if delta > 0 else 0.9
-            pos = self.mapToScene(event.position().toPoint())
-            self.view_transform.zoom_horizontal(factor, pos.x())
-            self._refresh_all_blobs()
-            self._update_playhead()
-            self.resetCachedContent()
-            self.viewport().update()
-
-        elif modifiers & Qt.KeyboardModifier.AltModifier:
-            # Vertical zoom
-            factor = 1.1 if delta > 0 else 0.9
-            pos = self.mapToScene(event.position().toPoint())
-            self.view_transform.zoom_vertical(factor, pos.y())
-            self._refresh_all_blobs()
-            self.resetCachedContent()
-            self.viewport().update()
-            self.view_changed.emit(
-                self.view_transform.y_offset,
-                self.view_transform.pixels_per_semitone,
-            )
-
-        else:
-            # Vertical scroll
-            scroll_amount = -delta / 4
-            self.view_transform.scroll(0, scroll_amount)
-            self._refresh_all_blobs()
-            self.resetCachedContent()
-            self.viewport().update()
-            self.view_changed.emit(
-                self.view_transform.y_offset,
-                self.view_transform.pixels_per_semitone,
-            )
-
-    def zoom_in(self) -> None:
-        """Zoom in horizontally."""
-        center = self.mapToScene(self.viewport().rect().center())
-        self.view_transform.zoom_horizontal(1.2, center.x())
-        self._refresh_all_blobs()
-        self._update_playhead()
-        self.resetCachedContent()
-        self.viewport().update()
-
-    def zoom_out(self) -> None:
-        """Zoom out horizontally."""
-        center = self.mapToScene(self.viewport().rect().center())
-        self.view_transform.zoom_horizontal(0.8, center.x())
-        self._refresh_all_blobs()
-        self._update_playhead()
-        self.resetCachedContent()
-        self.viewport().update()
-
-    def zoom_fit(self) -> None:
-        """Fit view to show all content."""
-        if not self.project or not self.project.has_audio:
-            return
-
-        # Calculate pixels per second to fit duration
-        duration = self.project.duration
-        if duration > 0:
-            self.view_transform.pixels_per_second = (
-                self.viewport().width() * 0.9 / duration
-            )
-            self.view_transform.x_offset = 0
-
-        # Fit vertical to show vocal range
-        self.view_transform.midi_center = 60  # Middle C
-        self.view_transform.pixels_per_semitone = self.viewport().height() / 36
-
-        self._refresh_all_blobs()
-        self._update_playhead()
-        self.resetCachedContent()
-        self.viewport().update()
-
-    # === Mouse Events ===
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:
-        """Handle mouse press for selection and dragging."""
-        if event.button() == Qt.MouseButton.LeftButton:
-            scene_pos = self.mapToScene(event.pos())
-            item = self._scene.itemAt(scene_pos, self.transform())
-
-            if isinstance(item, BlobItem):
-                # Check modifiers for selection behavior
-                extend_selection = bool(
-                    event.modifiers() & Qt.KeyboardModifier.ShiftModifier
-                )
-
-                if not extend_selection:
-                    if self.project:
-                        self.project.deselect_all()
-
-                item.blob.select()
-                self.blob_selected.emit(item.blob.id)
-
-                # Start drag operation
-                self._dragging_item = item
-                self._drag_start_pos = scene_pos
-                self._drag_mode = item._hover_zone or DragMode.PITCH
-
-                if self._drag_mode == DragMode.PITCH:
-                    self._drag_start_value = item.blob.shift_semitones
-                elif self._drag_mode in (DragMode.STRETCH_LEFT, DragMode.STRETCH_RIGHT):
-                    self._drag_start_value = item.blob.stretch_ratio
-
-                item._is_dragging = True
-                item._drag_mode = self._drag_mode
-                item.update()
-
-                self.viewport().update()
-
-            else:
-                # Click on empty space
-                if self.project:
-                    self.project.deselect_all()
-                self._refresh_all_blobs()
-                self.viewport().update()
-
-        # Handle split tool click
-        elif event.button() == Qt.MouseButton.LeftButton and self._current_tool == EditTool.SPLIT:
-            scene_pos = self.mapToScene(event.pos())
-            time_seconds = self.view_transform.x_to_time(scene_pos.x())
-            self.split_blob_at_time(time_seconds)
-
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        """Handle mouse move for dragging."""
-        scene_pos = self.mapToScene(event.pos())
-
-        # Update pitch ruler for hovered blob
-        item = self._scene.itemAt(scene_pos, self.transform())
-        if isinstance(item, BlobItem):
-            self._pitch_ruler.set_target(
-                item.blob,
-                item._bounds.x(),
-                item._bounds.width()
-            )
-        else:
-            self._pitch_ruler.set_target(None, 0, 0)
-
-        if self._dragging_item and self._drag_mode != DragMode.NONE:
-            delta = scene_pos - self._drag_start_pos
-
-            # Check for fine-tune mode (Alt key)
-            fine_tune = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
-            sensitivity = 0.1 if fine_tune else 1.0
-
-            if self._drag_mode == DragMode.PITCH:
-                # Vertical drag = pitch adjustment
-                midi_delta = -delta.y() / self.view_transform.pixels_per_semitone
-                midi_delta *= sensitivity
-
-                new_shift = self._drag_start_value + midi_delta
-
-                # Apply snapping unless fine-tuning
-                if not fine_tune and self._snap_mode != SnapMode.OFF:
-                    target = self._dragging_item.blob.quantized_midi + new_shift
-                    snapped = self._snap_pitch(target)
-                    new_shift = snapped - self._dragging_item.blob.quantized_midi
-
-                self._dragging_item.blob.shift_semitones = new_shift
-                self._dragging_item.update_from_blob()
-
-                # Show feedback
-                note = NoteBlob.midi_to_note_name(int(self._dragging_item.blob.shifted_midi))
-                cents = int((self._dragging_item.blob.shifted_midi % 1) * 100)
-                self.status_message.emit(f"Pitch: {note} ({cents:+d}¢)")
-
-            elif self._drag_mode in (DragMode.STRETCH_LEFT, DragMode.STRETCH_RIGHT):
-                # Horizontal drag on edges = time stretch
-                # Calculate stretch ratio change
-                original_width = (
-                    self._dragging_item.blob.end_sample -
-                    self._dragging_item.blob.start_sample
-                ) / self._dragging_item.blob.sample_rate
-
-                if self._drag_mode == DragMode.STRETCH_RIGHT:
-                    time_delta = delta.x() / self.view_transform.pixels_per_second
-                else:
-                    time_delta = -delta.x() / self.view_transform.pixels_per_second
-
-                time_delta *= sensitivity
-                new_ratio = self._drag_start_value + (time_delta / original_width)
-                new_ratio = max(0.25, min(4.0, new_ratio))  # Clamp to reasonable range
-
-                self._dragging_item.blob.stretch_ratio = new_ratio
-                self._dragging_item.update_from_blob()
-
-                self.status_message.emit(f"Stretch: {new_ratio:.2f}x")
-
-            self.viewport().update()
-
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        """Handle mouse release."""
-        if event.button() == Qt.MouseButton.LeftButton and self._dragging_item:
-            self._dragging_item._is_dragging = False
-            self._dragging_item._drag_mode = DragMode.NONE
-            self._dragging_item.update()
-
-            # Emit modification signal
-            self.blob_modified.emit(self._dragging_item.blob.id)
-
-            self._dragging_item = None
-            self._drag_mode = DragMode.NONE
-            self.status_message.emit("")
-
-        super().mouseReleaseEvent(event)
-
-    def keyPressEvent(self, event: QKeyEvent) -> None:
-        """Handle key presses."""
-        key = event.key()
-
-        if key == Qt.Key.Key_Delete or key == Qt.Key.Key_Backspace:
-            # Delete selected blobs
-            if self.project:
-                for blob in self.project.get_selected_blobs():
-                    if blob.id in self._blob_items:
-                        self._scene.removeItem(self._blob_items[blob.id])
-                        del self._blob_items[blob.id]
-                    self.project.remove_blob(blob.id)
-
-        elif key == Qt.Key.Key_A and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            # Select all
-            if self.project:
-                for blob in self.project.blobs:
-                    blob.select()
-                self._refresh_all_blobs()
-                self.viewport().update()
-
-        elif key == Qt.Key.Key_Up:
-            # Nudge pitch up
-            self._nudge_selected_pitch(1 if not event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 0.1)
-
-        elif key == Qt.Key.Key_Down:
-            # Nudge pitch down
-            self._nudge_selected_pitch(-1 if not event.modifiers() & Qt.KeyboardModifier.ShiftModifier else -0.1)
-
-        elif key == Qt.Key.Key_P and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            # Correct pitch (Ctrl+P)
-            self.correct_pitch(1.0)
-
-        # Tool shortcuts
-        elif key == Qt.Key.Key_1:
-            self.set_tool(EditTool.MAIN)
-        elif key == Qt.Key.Key_2:
-            self.set_tool(EditTool.PITCH)
-        elif key == Qt.Key.Key_3:
-            self.set_tool(EditTool.TIME)
-        elif key == Qt.Key.Key_4:
-            self.set_tool(EditTool.SPLIT)
-
-        # Snap mode shortcuts
-        elif key == Qt.Key.Key_S and not event.modifiers():
-            # Toggle snap mode
-            if self._snap_mode == SnapMode.OFF:
-                self.set_snap_mode(SnapMode.CHROMATIC)
-            elif self._snap_mode == SnapMode.CHROMATIC:
-                self.set_snap_mode(SnapMode.SCALE)
-            else:
-                self.set_snap_mode(SnapMode.OFF)
-
-        super().keyPressEvent(event)
-
-    def split_blob_at_time(self, time_seconds: float) -> None:
-        """
-        Split the blob at the given time position.
-        Used by the Split tool.
-        """
-        if not self.project:
-            return
-
-        # Find blob at this time
-        blobs_at_time = self.project.get_blobs_at_time(time_seconds)
-        if not blobs_at_time:
-            return
-
-        from openvocal.analysis.segmenter import Segmenter
-
-        blob = blobs_at_time[0]
-        split_sample = int(time_seconds * blob.sample_rate)
-
-        # Use segmenter to split
-        segmenter = Segmenter(use_simple_pitch=True)
-        segmenter._blob_id_counter = max(b.id for b in self.project.blobs) + 1
-
-        new_blobs = segmenter.resegment_at_position(
-            self.project.blobs.copy(),
-            split_sample,
-            self.project.audio_data,
-            self.project.sample_rate,
+        return min(
+            (
+                n
+                for n in range(round(midi) - 7, round(midi) + 8)
+                if (n - self._scale_root) % 12 in self._scale_notes
+            ),
+            key=lambda n: abs(midi - n),
         )
 
-        # Update project
-        # Remove old blob item
-        if blob.id in self._blob_items:
-            self._scene.removeItem(self._blob_items[blob.id])
-            del self._blob_items[blob.id]
-
-        self.project.blobs.clear()
-        for b in new_blobs:
-            self.project.add_blob(b)
-            if b.id not in self._blob_items:
-                self._add_blob_item(b)
-
-        self._refresh_all_blobs()
-        self.status_message.emit("Note split")
-
-    def _nudge_selected_pitch(self, semitones: float) -> None:
-        """Nudge selected blobs by semitones."""
+    def correct_pitch(self, intensity=1.0):
         if not self.project:
             return
+        if not self.project.get_selected_blobs():
+            self.status_message.emit("Select a note")
+            return
+        for b in self.project.get_selected_blobs():
+            pitch = (
+                69 + 12 * np.log2(np.median(b.original_f0) / 440) + b.shift_semitones
+            )
+            target = (
+                self._snap_pitch(pitch)
+                if self._snap_mode != SnapMode.OFF
+                else round(pitch)
+            )
+            b.shift_semitones = float(
+                np.clip(b.shift_semitones + (target - pitch) * intensity, -6, 6)
+            )
+        self.refresh()
+        self.blob_modified.emit(-1)
 
-        for blob in self.project.get_selected_blobs():
-            blob.shift_semitones += semitones
-            if blob.id in self._blob_items:
-                self._blob_items[blob.id].update_from_blob()
-            self.blob_modified.emit(blob.id)
+    def set_midi_range(self, low, high):
+        self.view_transform.midi_center = (high + low) / 2
+        self.refresh()
 
+    def refresh(self):
+        v = self.view_transform
+        v.x_offset = max(
+            0,
+            min(
+                v.x_offset,
+                (self.project.duration * v.pixels_per_second - self.viewport().width())
+                if self.project
+                else 0,
+            ),
+        )
+        v.y_offset = max(
+            -36 * v.pixels_per_semitone, min(36 * v.pixels_per_semitone, v.y_offset)
+        )
+        v.set_canvas_height(self.height())
+        for item in self._blob_items.values():
+            item.update_from_blob()
+        self._update_playhead()
+        self.resetCachedContent()
+        self.viewport().update()
+        self.view_changed.emit(v.y_offset, v.pixels_per_semitone)
+
+    def focus_time(self, a, b):
+        v = self.view_transform
+        v.pixels_per_second = min(
+            1800, self.viewport().width() * 0.85 / max(0.25, b - a)
+        )
+        v.x_offset = (a + b) * 0.5 * v.pixels_per_second - self.viewport().width() * 0.5
+        self.refresh()
+
+    def band_range(self, a, b):
+        self.band = (a, b)
+        self.resetCachedContent()
         self.viewport().update()
 
-    def resizeEvent(self, event) -> None:
-        """Handle resize to update view transform."""
+    def zoom_fit(self):
+        if self.project and self.project.has_audio:
+            self.view_transform.pixels_per_semitone = max(
+                6, self.viewport().height() / 38
+            )
+            self.view_transform.y_offset = 0
+            self.focus_time(0, self.project.duration)
+
+    def zoom(self, f, anchor=None):
+        v = self.view_transform
+        if anchor is None:
+            anchor = self.viewport().width() / 2
+        t = v.x_to_time(anchor)
+        v.pixels_per_second = float(np.clip(v.pixels_per_second * f, 1, 2000))
+        v.x_offset = t * v.pixels_per_second - anchor
+        self.refresh()
+
+    def zoom_in(self):
+        self.zoom(1.5)
+
+    def zoom_out(self):
+        self.zoom(0.6667)
+
+    def wheelEvent(self, e):
+        d = e.angleDelta().y()
+        mod = e.modifiers()
+        if mod & Qt.KeyboardModifier.ControlModifier:
+            self.zoom(1.3 if d > 0 else 1 / 1.3, e.position().x())
+        elif mod & Qt.KeyboardModifier.AltModifier:
+            self.view_transform.zoom_vertical(1.12 if d > 0 else 0.89, e.position().y())
+        elif mod & Qt.KeyboardModifier.ShiftModifier:
+            self.view_transform.y_offset -= d / 2
+        else:
+            self.view_transform.x_offset -= d
+        self.refresh()
+        e.accept()
+
+    def time_at(self, e):
+        return float(
+            np.clip(
+                self.view_transform.x_to_time(e.position().x()),
+                0,
+                self.project.duration,
+            )
+        )
+
+    def mousePressEvent(self, e):
+        if not self.project:
+            return
+        if e.button() == Qt.MouseButton.MiddleButton:
+            self._pan = e.position()
+            return
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
+        self.setFocus()
+        item = next(
+            (
+                i
+                for i in self.items(e.pos())
+                if isinstance(i, BlobItem) and i._bounds.contains(e.position())
+            ),
+            None,
+        )
+        if not (e.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+            self.project.deselect_all()
+        if not item or e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self._mark = self.time_at(e)
+            self.seek_requested.emit(self._mark)
+            self.viewport().update()
+            return
+        b = item.blob
+        if self._current_tool == EditTool.SPLIT:
+            self.split_blob_at_time(self.time_at(e))
+            return
+        b.select()
+        self.blob_selected.emit(b.id)
+        self._dragging_item = item
+        self._drag_start_pos = e.position()
+        w = item._bounds
+        edge = min(w.width() * 0.20, 10)
+        stretch = self._current_tool == EditTool.TIME or (
+            self._current_tool == EditTool.MAIN
+            and min(e.position().x() - w.left(), w.right() - e.position().x()) < edge
+        )
+        self._drag_mode = (
+            (
+                DragMode.STRETCH_LEFT
+                if e.position().x() < w.center().x()
+                else DragMode.STRETCH_RIGHT
+            )
+            if stretch
+            else DragMode.PITCH
+        )
+        self._drag_start_value = b.stretch_ratio if stretch else b.shift_semitones
+        self.viewport().update()
+
+    def mouseMoveEvent(self, e):
+        v = self.view_transform
+        if self._pan is not None:
+            v.scroll(self._pan.x() - e.position().x(), self._pan.y() - e.position().y())
+            self._pan = e.position()
+            self.refresh()
+            return
+        if self._mark is not None:
+            self.band_range(*sorted((self._mark, self.time_at(e))))
+            return
+        if self._dragging_item:
+            delta = e.position() - self._drag_start_pos
+            b = self._dragging_item.blob
+            if self._drag_mode == DragMode.PITCH:
+                shift = self._drag_start_value - delta.y() / v.pixels_per_semitone
+                if not e.modifiers() & Qt.KeyboardModifier.AltModifier:
+                    shift = (
+                        self._snap_pitch(b.quantized_midi + shift) - b.quantized_midi
+                    )
+                b.shift_semitones = float(np.clip(shift, -6, 6))
+                msg = f"{b.shift_semitones:+.2f} st"
+            else:
+                dx = delta.x() * (
+                    1 if self._drag_mode == DragMode.STRETCH_RIGHT else -1
+                )
+                b.stretch_ratio = float(
+                    np.clip(
+                        self._drag_start_value + dx / v.pixels_per_second / b.duration,
+                        0.70,
+                        1.48,
+                    )
+                )
+                msg = f"Length {b.stretch_ratio:.2f}x"
+            self.status_message.emit(msg)
+            self._dragging_item.update_from_blob()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._pan = None
+        if self._mark is not None:
+            a, b = sorted((self._mark, self.time_at(e)))
+            self._mark = None
+            if b - a < 0.06:
+                a = min(a, self.project.duration - 0.06)
+                b = min(self.project.duration, a + 1)
+            self.range_requested.emit(a, b)
+        if self._dragging_item:
+            item = self._dragging_item
+            self._dragging_item = None
+            self.blob_modified.emit(item.blob.id)
+        self._drag_mode = DragMode.NONE
+
+    def keyPressEvent(self, e):
+        if self.project and e.key() in [Qt.Key.Key_Down, Qt.Key.Key_Up]:
+            n = -1 if e.key() == Qt.Key.Key_Down else 1
+            if e.modifiers() & Qt.KeyboardModifier.AltModifier:
+                n *= 0.01
+            for b in self.project.get_selected_blobs():
+                b.shift_semitones = float(np.clip(b.shift_semitones + n, -6, 6))
+            self.refresh()
+            self.blob_modified.emit(-1)
+            return
+        super().keyPressEvent(e)
+
+    def split_blob_at_time(self, t):
+        if not self.project:
+            return
+        for i, b in enumerate(self.project.blobs):
+            if b.start_time + 0.06 < t < b.end_time - 0.06:
+                j = round((t - b.start_time) / b.duration * len(b.original_f0))
+                left, right = b.clone(), b.clone()
+                left.end_sample = right.start_sample = round(t * b.sample_rate)
+                right.id = max(x.id for x in self.project.blobs) + 1
+                for sub, sl in [(left, slice(None, j)), (right, slice(j, None))]:
+                    sub.original_f0 = b.original_f0[sl].copy()
+                    if b.amplitude_envelope is not None:
+                        sub.amplitude_envelope = b.amplitude_envelope[sl].copy()
+                    sub.quantized_midi = sub._compute_median_midi()
+                self.project.blobs[i : i + 1] = [left, right]
+                self._scene.removeItem(self._blob_items.pop(b.id))
+                self._add_blob_item(left)
+                self._add_blob_item(right)
+                self.blob_modified.emit(-1)
+                return
+        self.status_message.emit("Allow 60 ms on each side of a split.")
+
+    def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.view_transform.set_canvas_height(self.height())
-        self._refresh_all_blobs()
-        self._update_playhead()
+        if hasattr(self, "_playhead"):
+            self._scene.setSceneRect(
+                0, 0, self.viewport().width(), self.viewport().height()
+            )
+            self.refresh()

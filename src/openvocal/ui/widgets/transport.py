@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QWidget,
     QHBoxLayout,
+    QLabel,
     QPushButton,
     QSlider,
-    QLabel,
     QStyle,
+    QWidget,
 )
-from PyQt6.QtGui import QIcon
 
 
 class TransportBar(QWidget):
@@ -23,6 +22,7 @@ class TransportBar(QWidget):
     """
 
     # Signals
+    pause_clicked = pyqtSignal()
     play_clicked = pyqtSignal()
     stop_clicked = pyqtSignal()
     loop_toggled = pyqtSignal(bool)
@@ -63,7 +63,7 @@ class TransportBar(QWidget):
         # Loop button
         self.loop_btn = QPushButton("Loop")
         self.loop_btn.setCheckable(True)
-        self.loop_btn.setFixedWidth(50)
+        self.loop_btn.setFixedWidth(62)
         self.loop_btn.toggled.connect(self._on_loop_toggled)
         layout.addWidget(self.loop_btn)
 
@@ -71,7 +71,7 @@ class TransportBar(QWidget):
 
         # Time display
         self.time_label = QLabel("00:00.00 / 00:00.00")
-        self.time_label.setFixedWidth(140)
+        self.time_label.setFixedWidth(175)
         self.time_label.setStyleSheet("font-family: monospace; font-size: 12px;")
         layout.addWidget(self.time_label)
 
@@ -137,7 +137,7 @@ class TransportBar(QWidget):
     def _on_play_clicked(self) -> None:
         """Handle play button click."""
         if self._is_playing:
-            self.stop_clicked.emit()
+            self.pause_clicked.emit()
         else:
             self.play_clicked.emit()
 

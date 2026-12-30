@@ -25,6 +25,8 @@ venv/
 ENV/
 env/
 .venv/
+uvenv/
+.uv/
 
 # IDE
 .idea/
@@ -60,3 +62,19 @@ Thumbs.db
 
 # Project specific
 *.openvocal
+
+# Local sessions, tutorial production files and private example assets
+*.ovp
+*.mp4
+*.srt
+OpenVocal-Tutorial-Project.zip
+/demo.local.json
+/src/openvocal/cues.json
+/assets/*.phrase.json
+/*-5.1.cmd
+/REVIEW-5.1.md
+/WINDOWS-TEST.md
+/tests/check_hallelujah.py
+/tests/check_production.py
+/.claude/
+.ruff_cache/

@@ -1,167 +1,64 @@
-# OpenVocal
+# OpenVocal 0.3 for Windows
 
-Open-source vocal pitch correction with visual blob editing — a minimalist alternative to Melodyne for monophonic vocal editing.
+OpenVocal is a local desktop editor for vocal pitch, phrasing and stereo mix adjustments. The editor combines a piano roll, PhraseLab tools and a production assistant. Playback and export share the same rendering code.
 
-## Features
+## Start on Windows
 
-- **Visual Blob Editing**: Intuitive graphical pitch correction interface
-- **High-Performance**: Hybrid Python/Rust architecture for responsive UI and low-latency audio
-- **Neural Pitch Detection**: Accurate pitch tracking using torchcrepe (or fast autocorrelation fallback)
-- **Real-Time Processing**: Pitch shifting and time stretching during playback
+Install uv and a build of FFmpeg that includes the Rubber Band filter. Make both available on PATH. Run **Start-OpenVocal.cmd** from the project root. It sets up the Python environment on the first run. Open a recording or drag it into the editor.
 
-## Architecture
+**Help > Watch video tutorial** and **F1** open a local video in your default player. To enable playback, put OpenVocal-Tutorial.mp4 next to the launcher. **Help > Open tutorial folder** opens the containing folder. The video and its project are distributed separately.
 
-OpenVocal uses a three-layer architecture:
+## Review a song with the production assistant
 
-1. **Python Layer (Brain)**: Analysis, UI, and project management using PyQt6
-2. **Bridge Layer (PyO3)**: Data translation between Python and Rust
-3. **Rust Layer (Muscle)**: Real-time audio DSP with cpal
+Open a mix or a saved project, then press **Ctrl+R** or choose **Production assistant**. You can also pass a file to the launcher with `--review "C:\Music\mix.wav"`. Suggestions start pending on a fresh recording. No change reaches the export until you accept it.
 
-## Installation
+1. Select a cue on the left. The highlighted region is the edit. Listen to the words before and after it in the loop.
+2. **A** plays the current project and **B** adds only this proposal. If you revisit an accepted edit, A temporarily leaves that one edit out. Both use the same safe gain so local level changes remain audible. Use the buttons or A and B on the keyboard. Space stops and replays. Switching maps the playhead through time edits, using a short crossfade on the same audio stream.
+3. Move **Strength** between 25% and 150% of the recommendation, then play again. 100% restores the suggested setting. The numeric label shows the actual edit. Amounts are relative to the proposed change. A 35% pitch pull at half strength becomes 17.5%.
+4. **Accept edit** commits that exact setting as a single undo step. **Reject** leaves it out. **Reopen** returns it to pending, removing it from the mix if it was accepted. After a decision the next pending item is selected. You can return to any item and change your mind. Undo and redo share the main editor's history.
+5. **Save session** records decisions in the .ovp file. **Back to editor** returns to your selection. Export creates a separate audio file with your applied edits, including any manual edits. Previewing or rejecting never puts a suggestion in the export.
 
-### Prerequisites
+The assistant learns the distribution of active vocal windows in the recording with a local Isolation Forest. It measures vocal and backing levels, overlapping speech frequencies, high-frequency bursts, gaps and pitch stability. A set of audio rules turns unusual or musically interesting windows into editable proposals. An anomaly is a reason to listen, not a rating. A quiet recording or short clip can return no suggestions.
 
-- Python 3.10+
-- Rust toolchain (for building the audio engine)
-- PyQt6
+The analysis uses the original audio so its locations stay stable as you edit. Comparisons include your current edits. Existing overlapping changes deserve careful listening. Conflicting time edits are blocked. The analysis runs once per opened recording and is recomputed when reopening the session. Saved decisions use the type and location of an edit to match suggestions.
 
-### Quick Start
+## Audio sources
 
-```bash
-# Clone the repository
-git clone https://github.com/openvocal/openvocal.git
-cd openvocal
+The package contains the source and launchers. Extract it before use. It requires Windows x64, uv and FFmpeg with the Rubber Band filter on PATH. The launcher installs Python 3.13 and packages into %TEMP%\OpenVocalWin on demand. Setup requires a network connection. After setup the editor works locally. Clearing temporary files can require another setup and analysis.
 
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+- **Open mix** uses a cached vocal or separates the mix on the CPU. The first separation downloads and verifies a 67 MB UVR MDX-Net Voc FT model from the public UVR model repository. The model and floating point vocal cache live in %TEMP%\PhraseLabAudio. Audio stays on this computer. Allow several minutes for a fresh separation.
+- **File > Open mix with aligned vocal stem** bypasses separation. Select the stereo mix followed by a vocal at the same sample rate and length. Match the vocal level, polarity and exact start time to the mix. The editor can check length and rate only.
+- **Open solo** treats the whole recording as a vocal. Use this for an isolated lead. Mono is duplicated to stereo. The editor accepts files from one second to 15 minutes, 16 to 96 kHz.
 
-# Install Python dependencies
-pip install -e .
+## Try an edit
 
-# Build the Rust audio engine
-cd rust_engine
-pip install maturin
-maturin develop --release
-cd ..
+1. Select a sustained vowel and play the range. Check Vocals and Backing for separation artifacts.
+2. Choose Vocal glide, set the target notes and start with a gentle pull. Click Apply and audition. The first playback after a change waits for a render.
+3. Compare A (original) with B (edited) in the editor. In the production assistant, A keeps all other accepted edits and B adds the selected suggestion. Press Ctrl+Z to undo and Ctrl+Y to redo.
 
-# Run the application
-python -m openvocal
+## Edit and save
+
+- Click the overview to navigate. Drag it or Ctrl+drag in the pitch view for a selection. The In and Out boxes use source seconds. Use the mouse wheel to pan, Ctrl+wheel to zoom, Shift+wheel to pan vertically and Alt+wheel to change vertical zoom.
+- Keys 1 through 4 select Main, Pitch, Time and Split. Drag a note vertically to transpose, holding Alt for fine control. Shift+click adds notes to a selection for Correct Pitch. Split a long note before changing only its ending. Note shifts are capped at six semitones.
+- Drag a note edge to change duration from the original start. Stretch phrase changes the full stereo interval. Stretch is limited to 68% through 150%. Insert a pause inserts silence at In on both channels, with short fades and a corresponding shift of all later audio. Nudge vocal moves the voice independently by up to half a second. Include consonants and leave room at the destination.
+- Vocal glide, Tune to scale and Vibrato depth work best on single sung vowels. Vibrato depth at 100% leaves variation unchanged. Energized adds presence and saturation. Subdued lowers brightness and level. Ethereal adds a reverb tail. These are signal treatments and cannot perform a different emotion or recover an obscured lead from a choir.
+- Purple ticks on the waveform show applied edits. Click an edit to review it. Apply again adds a pass. The grid uses original time even after a stretch. Note changes precede phrase operations, followed by synchronized time changes. Overlapping time edits are rejected. The guide shows targets, not a reanalysis of the finished audio.
+- Ctrl+S saves an .ovp project with the source location, checksums, detected notes, edits and master settings. Keep the audio and any linked stem at their original locations. Ctrl+Shift+O reopens the project. Undo history is local to the current editing session.
+- Ctrl+E exports a new 24-bit stereo WAV or FLAC. Use a fresh filename. Constant gain defaults to a -14 LUFS target with a -1.5 dBTP ceiling and 0.1 dB of extra margin. The ceiling takes priority, so a dynamic song can export quieter. The file is measured again. Turning mastering off exports the raw edit if it will not clip. There is no limiter or multiband compression.
+- File > Export note guide MIDI writes selected note centers, or all when none are selected. It is a rough guide. Check the detected notes by ear.
+
+## Implementation and tests
+
+The desktop uses PyQt6 with sounddevice output, local ONNX separation, Praat pitch tracking and overlap-add vocal editing, FFmpeg Rubber Band linked stereo stretch and EBU R128 analysis. Pitch processing changes the center component of the vocal and preserves stereo difference. The old Rust prototype remains for reference. This build uses a render cache instead of the unfinished Rust playback route. It requires neither Rust nor CUDA. It does not provide polyphonic note separation, an independent formant editor, live tracking effects or a DAW plug-in.
+
+Run these commands in PowerShell from the extracted OpenVocal directory.
+
+```powershell
+.\Start-OpenVocal.cmd --setup
+$python = "$env:TEMP\OpenVocalWin\Scripts\python.exe"
+uv pip install --python $python pytest
+$env:PYTHONPATH = "src"
+& $python -m pytest -q -p no:cacheprovider tests
 ```
 
-### Using Without Rust Engine
-
-The application can run without the Rust audio engine (playback will be disabled):
-
-```bash
-pip install -e .
-python -m openvocal
-```
-
-## Usage
-
-### Loading Audio
-
-- Drag and drop a WAV or FLAC file onto the window
-- Or use File → Open (Ctrl+O)
-
-### Editing Notes
-
-- **Select**: Click on a blob to select it
-- **Move Pitch**: Drag a blob vertically (snaps to semitones)
-- **Fine Tune**: Hold Alt while dragging for cent-level precision
-- **Time Stretch**: Drag the edges of a blob to stretch/compress
-
-### Navigation
-
-- **Scroll**: Mouse wheel
-- **Zoom Time**: Ctrl + Mouse wheel
-- **Zoom Pitch**: Alt + Mouse wheel
-
-### Playback
-
-- **Play/Pause**: Spacebar
-- **Stop**: Escape or click Stop button
-- **Loop**: Toggle the Loop button
-
-## Project Structure
-
-```
-openvocal/
-├── src/openvocal/
-│   ├── analysis/          # Pitch and onset detection
-│   │   ├── pitch_detector.py
-│   │   ├── onset_detector.py
-│   │   └── segmenter.py
-│   ├── models/            # Data models
-│   │   ├── note_blob.py
-│   │   └── project.py
-│   ├── ui/                # PyQt6 user interface
-│   │   ├── main_window.py
-│   │   └── widgets/
-│   │       ├── pitch_canvas.py
-│   │       ├── piano_roll.py
-│   │       ├── transport.py
-│   │       └── toolbar.py
-│   └── utils/             # Utilities
-│       ├── audio_io.py
-│       └── coordinates.py
-├── rust_engine/           # Rust audio engine
-│   └── src/
-│       ├── lib.rs
-│       ├── audio_engine.rs
-│       ├── dsp.rs
-│       └── types.rs
-└── tests/
-```
-
-## Development
-
-### Running Tests
-
-```bash
-pytest tests/
-```
-
-### Code Formatting
-
-```bash
-black src/ tests/
-ruff check src/ tests/
-```
-
-### Building Rust Engine for Development
-
-```bash
-cd rust_engine
-maturin develop  # Debug build
-maturin develop --release  # Release build
-```
-
-## Roadmap
-
-- [x] Core data models (NoteBlob, Project)
-- [x] PyQt6 UI framework
-- [x] Blob visualization
-- [x] Pitch detection (torchcrepe/autocorrelation)
-- [x] Onset detection (librosa)
-- [x] Rust audio engine with PyO3
-- [x] Real-time pitch shifting
-- [ ] Export edited audio
-- [ ] Formant preservation
-- [ ] Polyphonic support
-- [ ] Plugin format (VST/AU)
-
-## Known Limitations
-
-- **Monophonic only**: Designed for single voice/instrument
-- **Chipmunk effect**: High pitch shifts may affect timbre (formant shifting planned)
-- **No MIDI export**: Pitch data cannot be exported as MIDI yet
-
-## License
-
-MIT License - see LICENSE file for details.
-
-## Contributing
-
-Contributions are welcome! Please see CONTRIBUTING.md for guidelines.
+The automated tests use synthetic audio. Personal demo recordings, session files and listening notes stay outside Git.
