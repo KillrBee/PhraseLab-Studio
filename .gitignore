@@ -78,3 +78,17 @@ OpenVocal-Tutorial-Project.zip
 /tests/check_production.py
 /.claude/
 .ruff_cache/
+
+# Local stems, exports and model caches
+*.aif
+*.m4a
+*.aac
+*.opus
+*.mid
+*.midi
+*.onnx
+*.phrase.json
+*.local.json
+.env
+.env.*
+!.env.example

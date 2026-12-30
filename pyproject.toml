@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "openvocal"
 version = "0.3.0"
-description = "Open-source vocal pitch correction with visual blob editing"
+description = "PhraseLab Studio, a local editor for vocal pitch, phrasing, stereo mix adjustments and production review"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
 authors = [
     {name = "OpenVocal Contributors"}
 ]
-keywords = ["audio", "pitch-correction", "vocal", "music", "dsp"]
+keywords = ["audio", "pitch-correction", "vocal", "music", "dsp", "audio-editing", "stem-separation"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: End Users/Desktop",
@@ -55,9 +55,9 @@ dev = [
 openvocal = "openvocal.__main__:main"
 
 [project.urls]
-Homepage = "https://github.com/KillrBee/OpenVocal"
-Repository = "https://github.com/KillrBee/OpenVocal"
-Issues = "https://github.com/KillrBee/OpenVocal/issues"
+Homepage = "https://github.com/KillrBee/PhraseLab-Studio"
+Repository = "https://github.com/KillrBee/PhraseLab-Studio"
+Issues = "https://github.com/KillrBee/PhraseLab-Studio/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]

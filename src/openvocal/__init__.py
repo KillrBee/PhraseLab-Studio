@@ -1,8 +1,7 @@
-"""
-OpenVocal: Open-source vocal pitch correction with visual blob editing.
+"""OpenVocal, the desktop editor in PhraseLab Studio.
 
-A minimalist, open-source vocal editing platform designed to replicate
-the core "graphical pitch correction" workflow of Melodyne.
+Edit vocal pitch, timing and mix balance, compare production suggestions,
+and save reversible edits alongside the original recording.
 """
 
 __version__ = "0.3.0"
