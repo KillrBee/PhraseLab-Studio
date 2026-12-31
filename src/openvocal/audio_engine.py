@@ -87,7 +87,7 @@ def fade(n, s, ms=22):
     return a[:, None]
 
 
-def stretch(x, s, seconds):
+def stretch(x, s, seconds, *, semitones=0):
     ratio = (len(x) + round(s * seconds)) / len(x)
     if not 0.68 <= ratio <= 1.5:
         raise ValueError(
@@ -97,12 +97,15 @@ def stretch(x, s, seconds):
         a, b = Path(d) / "a.wav", Path(d) / "b.wav"
         pad = int(0.25 * s)
         sf.write(a, np.pad(x, ((pad, pad), (0, 0)), mode="reflect"), s, subtype="FLOAT")
+        effect = f"rubberband=tempo={1 / ratio}:channels=together"
+        if semitones:
+            effect = f"rubberband=pitch={2**(semitones/12)}:channels=together:pitchq=quality:transients=smooth"
         ff(
             [
                 "-i",
                 str(a),
                 "-af",
-                f"rubberband=tempo={1 / ratio}:channels=together",
+                effect,
                 "-c:a",
                 "pcm_f32le",
                 str(b),
@@ -281,7 +284,7 @@ def validate(ops, s, n):
             raise ValueError("Invalid strength.")
 
 
-def render(x, v, s, ops):
+def render(x, v, s, ops, *, instrument=False):
     validate(ops, s, len(x))
     y = x.copy()
     w = v.copy() if v is not None else None
@@ -328,6 +331,8 @@ def render(x, v, s, ops):
                 signal.butter(3, 5400, fs=s, btype="highpass", output="sos"), z, axis=0
             )
             d = high.astype("f") * f * (amp(val) - 1)
+        elif k == "shift" and instrument:
+            d = f * (stretch(z, s, 0, semitones=val) - z)
         elif k in ["tune", "snap", "shift", "modulation"]:
             d = f * tune(w, s, a, b, o)
         elif k == "air":

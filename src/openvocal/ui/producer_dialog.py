@@ -21,6 +21,7 @@ from .. import producer
 from ..playback import Player
 from .main_window import Worker, fmt
 from .tutorial import open_tutorial
+from .stem_panel import describe
 
 
 def action(text, fn, kind=""):
@@ -105,6 +106,7 @@ class ReviewDialog(QDialog):
         self.editor = editor
         self.s = editor.session
         self.items = self.s.production
+        scope = describe(self.s.active_target)
         self.active = None
         self.player = Player()
         self.timer = QTimer(self)
@@ -145,7 +147,9 @@ class ReviewDialog(QDialog):
         self.count.setObjectName("kicker")
         line(layout, head, None, self.count)
         self.source = caption(
-            self.s.project.name + "    /    Local analysis of the original recording",
+            self.s.project.name
+            + "    /    Original vocal analysis    /    New edits · "
+            + scope,
             "detail",
         )
         layout.addWidget(self.source)

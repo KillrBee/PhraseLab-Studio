@@ -23,6 +23,8 @@ from PyQt6.QtWidgets import (
 )
 
 from ..playback import Player
+from .. import routing
+from .stem_panel import StemPanel, StemOptions, describe
 from ..session import NoteBlob, Session, separate
 from .overview import Overview
 from .tutorial import open_tutorial
@@ -32,6 +34,15 @@ from .widgets.toolbar import EditorToolbar
 from .widgets.transport import TransportBar
 
 TOOLS = {
+    "shift": (
+        "Transpose",
+        1,
+        -6,
+        6,
+        0.1,
+        " st",
+        "Shift the chosen range in semitones. Vocals use Praat. Other stems and full mix use Rubber Band.",
+    ),
     "duck": (
         "Make space   /   Backing gain",
         -2,
@@ -243,7 +254,7 @@ class MainWindow(QMainWindow):
         self.pos = 0
         self.player = Player()
         self.mode = "A"
-        self.setWindowTitle("OpenVocal  •  Windows")
+        self.setWindowTitle("PhraseLab Studio")
         self.setAcceptDrops(True)
         self.resize(1410, 890)
         self.setStyleSheet(STYLE)
@@ -259,8 +270,9 @@ class MainWindow(QMainWindow):
         self.labels.setWordWrap(False)
         box.addWidget(
             row(
-                label("OpenVocal", "brand"),
-                button("Open mix", self._on_open, True),
+                label("PhraseLab Studio", "brand"),
+                button("Open stems", self.open_stems, True),
+                button("Open mix", self._on_open),
                 button("Open solo", lambda: self._on_open("solo")),
                 *(
                     [
@@ -289,6 +301,10 @@ class MainWindow(QMainWindow):
         layout.addLayout(l, 1)
         l.addWidget(row(self.title, self.labels))
         l.itemAt(0).widget().layout().setStretch(0, 1)
+        self.stems = StemPanel()
+        self.stems.write.clicked.connect(self.export_stems)
+        self.stems.changed.connect(self.target_changed)
+        l.addWidget(self.stems)
         self.overview = Overview()
         self.overview.seek.connect(self.go)
         self.overview.select.connect(self.focus)
@@ -318,10 +334,14 @@ class MainWindow(QMainWindow):
             ("B", "B   Edited"),
             ("Vocals", "Vocals"),
             ("Backing", "Backing"),
+            ("Stem A", "Solo original"),
+            ("Stem B", "Solo edited"),
         ]:
             w = button(title, lambda k=k: self.switch(k))
             w.setCheckable(True)
             self.modes[k] = w
+            if k.startswith("Stem"):
+                w.hide()
             audition.layout().addWidget(w)
         audition.layout().addWidget(button("Play range", self.play_range))
         self.modes["A"].setChecked(True)
@@ -329,7 +349,7 @@ class MainWindow(QMainWindow):
         self.transport = t = TransportBar()
         l.addWidget(t)
         self.hint = label(
-            "Open mix separates the vocal locally. Open solo treats the whole file as a vocal."
+            "Open stems separates instruments locally. Open mix isolates vocals. Open solo treats the entire track as a voice."
         )
         self.hint.setMinimumHeight(27)
         box.addWidget(self.hint)
@@ -356,6 +376,7 @@ class MainWindow(QMainWindow):
         self.tool = QComboBox()
         for k, info in TOOLS.items():
             self.tool.addItem(info[0], k)
+        self.tool.setCurrentIndex(self.tool.findData("duck"))
         self.tool.currentIndexChanged.connect(self.configure)
         s.addWidget(self.tool)
         self.desc = label("")
@@ -433,6 +454,7 @@ class MainWindow(QMainWindow):
 
         file = self.menuBar().addMenu("File")
         for name, key, fn in [
+            ("Open stems", "Ctrl+Alt+O", self.open_stems),
             ("Open mix", "Ctrl+O", self._on_open),
             ("Open mix with aligned vocal stem", "", self.import_pair),
             ("Open session", "Ctrl+Shift+O", self.open_session),
@@ -544,6 +566,76 @@ class MainWindow(QMainWindow):
         if path:
             self.load_audio(path, mode)
 
+    def open_stems(self):
+        if self.job or self.review_window:
+            return
+        path = self.choose("Choose a mix for stem separation")
+        if path:
+            dialog = StemOptions(self)
+            if dialog.exec():
+                self.load_audio(path, options=dialog.options())
+
+    def target_changed(self):
+        if not self.session or not self.session.parts:
+            return
+        self.pause()
+        self.session.active_target = self.stems.target()
+        self.scope_hint()
+
+    def scope_hint(self):
+        k = self.tool.currentData()
+        if not k:
+            return
+        hint = TOOLS[k][-1]
+        if (
+            self.session
+            and self.session.parts
+            and self.session.active_target is not None
+        ):
+            hint = (
+                describe(self.session.active_target)
+                + "   /   "
+                + {
+                    "gain": "Change level with short edge fades.",
+                    "duck": "Attenuate the target range.",
+                    "voicelevel": "Change level with short edge fades.",
+                    "pause": "Insert silence at In. Later audio on the target moves.",
+                    "offset": "Move this range earlier or later within the track.",
+                    "stretch": "Change duration. Later audio on the target moves.",
+                    "deess": "Reduce energy above 5.4 kHz.",
+                    "tune": "Pitch glide needs a single clear pitched voice.",
+                    "snap": "Scale correction needs one clear pitch.",
+                    "modulation": "Vibrato editing needs one clear pitch.",
+                    "shift": "Transpose the target by up to six semitones.",
+                    "drive": "Apply saturation and presence.",
+                    "soft": "Attenuate highs and reduce level.",
+                    "air": "Add a stereo reverb tail.",
+                }[k]
+            )
+        self.desc.setText(hint)
+
+    def export_stems(self):
+        if self.job or not self.session or not self.session.parts:
+            return
+        target = QFileDialog.getSaveFileName(
+            self,
+            "New folder for pre-bus WAV stems",
+            self.project.name + " stems",
+            "All files (*)",
+        )[0]
+        if target:
+            selected = self.stems.selected()
+            self.busy(
+                lambda _: routing.export_parts(self.session, target, selected),
+                lambda p: self.tell(
+                    "Exported "
+                    + describe(selected)
+                    + " before full-mix processing to "
+                    + str(p)
+                ),
+                "Writing aligned 32-bit float stems…",
+            )
+
     def import_pair(self):
         p = self.choose("Choose original mix")
         if p:
@@ -551,12 +643,12 @@ class MainWindow(QMainWindow):
             if stem:
                 self.load_audio(p, stem)
 
-    def load_audio(self, path, stem="ai", recipe=None):
+    def load_audio(self, path, stem="ai", recipe=None, *, options=None):
         if self.job or self.review_window or not self.confirm():
             return
 
         def read(progress):
-            ses = Session(path, stem, progress)
+            ses = Session(path, stem, progress, options=options)
             if recipe:
                 ses.apply_recipe(recipe)
             return ses
@@ -574,13 +666,17 @@ class MainWindow(QMainWindow):
 
     def update_title(self):
         self.setWindowTitle(
-            "OpenVocal   /   "
+            "PhraseLab Studio   /   "
             + self.project.name
             + (" *" if self.session.dirty else "")
         )
 
     def install(self, session):
         self.session = session
+        self.stems.configure(session)
+        for k in ("Stem A", "Stem B"):
+            self.modes[k].setVisible(bool(session.parts))
+        self.scope_hint()
         self.project = p = session.project
         settings = session.mastering.copy()
         self.master.setChecked(settings["master"])
@@ -616,6 +712,10 @@ class MainWindow(QMainWindow):
             f"{len(p.blobs)} note segments  •  {session.s} Hz  •  Drag notes to pitch, edges to stretch the stereo timeline. Check solo for choir bleed."
         )
 
+        if session.parts:
+            self.tell(
+                "The piano roll shows vocal timing. Highlight stems for edits and solo. Full mix processes the result after stem edits."
+            )
         if self.open_review_on_load:
             self.open_review_on_load = False
             QTimer.singleShot(0, self.production_assistant)
@@ -765,7 +865,7 @@ class MainWindow(QMainWindow):
     def configure(self):
         k = self.tool.currentData()
         _, val, lo, hi, step, unit, hint = TOOLS[k]
-        self.desc.setText(hint)
+        self.scope_hint()
         self.amount.setDecimals(2 if step < 0.1 else 1 if step < 1 else 0)
         self.amount.setRange(lo, hi)
         self.amount.setSingleStep(step)
@@ -779,10 +879,10 @@ class MainWindow(QMainWindow):
         op = self.overview.edits[self.log.row(item)]
         self.focus(op["a"], op["b"])
         k = op["kind"]
-        if k == "shift":
-            self.pitch_canvas.draft_glide = None
-            self.pitch_canvas.viewport().update()
-            return
+        if self.session.parts:
+            self.session.active_target = op.get("target")
+            self.stems.configure(self.session)
+            self.scope_hint()
         self.tool.setCurrentIndex(self.tool.findData(k))
         if k == "tune":
             self.notes[0].setCurrentIndex(round(op["amount"]) - 38)
@@ -810,13 +910,14 @@ class MainWindow(QMainWindow):
             and not 0 <= op["a"] + val < op["b"] + val <= self.project.duration
         ):
             return self.tell("Moved phrase would exceed the track.", True)
-        self.session.ops.append(op)
+        self.session.ops.append(self.session.targeted(op))
         if self.changed():
             self.play_range()
 
     def changed(self, *args):
         self.pause()
         try:
+            self.session.capture_note_targets()
             if not self.session.commit():
                 return False
         except Exception as exc:
@@ -850,7 +951,13 @@ class MainWindow(QMainWindow):
             if o["kind"] == "tune":
                 note = NoteBlob.midi_to_note_name
                 amount = f"{note(int(o['amount']))} to {note(int(o['endPitch']))}  {o['strength']:.0f}%"
-            self.log.addItem(f"{fmt(o['a'])}   {name}   {amount}")
+            dest = (
+                describe(routing.destinations(o, s.parts)) + "   /   "
+                if s.parts
+                else ""
+            )
+            self.log.addItem(f"{fmt(o['a'])}   {dest}{name}   {amount}")
+            self.log.item(self.log.count() - 1).setToolTip(dest + name + "   " + amount)
             self.log.item(self.log.count() - 1).setData(
                 Qt.ItemDataRole.UserRole, [o["a"], o["b"]]
             )
@@ -879,10 +986,21 @@ class MainWindow(QMainWindow):
             "OpenVocal (*.ovp)",
         )[0]
         if path:
-            try:
-                self.session.save(path)
+
+            def saved(_):
                 self.refresh()
                 self.tell("Saved " + path)
+
+            if self.session.parts and not self.review_window:
+                self.busy(
+                    lambda _: self.session.save(path),
+                    saved,
+                    "Saving project and verifying original stem files…",
+                )
+                return
+            try:
+                self.session.save(path)
+                saved(None)
             except Exception as ex:
                 self.tell(ex, True)
 
@@ -898,8 +1016,13 @@ class MainWindow(QMainWindow):
             self.load_audio(path)
             return
         try:
-            obj = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-            self.load_audio(obj["source"], obj["stem"], obj)
+            if self.job or self.review_window or not self.confirm():
+                return
+            self.busy(
+                lambda progress: Session.reopen(path, progress),
+                self.install,
+                "Checking recording and linked stems…",
+            )
         except Exception as ex:
             self.tell(ex, True)
 
@@ -1014,8 +1137,23 @@ class MainWindow(QMainWindow):
                 "Rendering notes and matching loudness…",
             )
             return
+        if self.mode in ("Stem A", "Stem B"):
+            names = self.stems.selected()
+            edited = self.mode == "Stem B"
+            self.busy(
+                lambda _: self.session.audition_stems(names, edited),
+                lambda pair: self.start_audio(*pair),
+                "Rendering selected stems before full-mix effects…",
+            )
+            return
         try:
-            x, gain = self.session.audition(self.mode)
+            self.start_audio(*self.session.audition(self.mode))
+        except Exception as exc:
+            self.pause()
+            self.tell("Playback error. " + str(exc), True)
+
+    def start_audio(self, x, gain):
+        try:
             region = (
                 (self.overview.a, self.overview.b)
                 if self.transport.loop_btn.isChecked()
@@ -1034,10 +1172,22 @@ class MainWindow(QMainWindow):
             if self.mode in ["A", "B"]:
                 m = self.session.source if self.mode == "A" else self.session.level
                 self.labels.setText(self.mode + "   " + meter_text(m))
+            if self.mode in ("Stem A", "Stem B"):
+                self.tell(
+                    "Playing "
+                    + describe(self.stems.selected())
+                    + "   /   "
+                    + (
+                        "Edited before mix effects"
+                        if self.mode == "Stem B"
+                        else "Original stems"
+                    )
+                )
+                return
             self.tell(
                 "Playing "
                 + self.mode
-                + "   •   A and B use matched loudness. Solos play unedited source stems."
+                + "   •   A and B use matched loudness. Vocals and Backing play the original separation."
             )
         except Exception as exc:
             self.pause()

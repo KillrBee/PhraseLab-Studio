@@ -39,6 +39,8 @@ class NoteBlob:
     stretch_ratio: float = 1.0
     quantized_midi: Optional[int] = None
     _selected: bool = field(default=False, repr=False)
+    shift_target: str | list[str] | None = None
+    stretch_target: str | list[str] | None = None
 
     def __post_init__(self) -> None:
         """Compute derived values after initialization."""
@@ -181,4 +183,6 @@ class NoteBlob:
             shift_semitones=self.shift_semitones,
             stretch_ratio=self.stretch_ratio,
             quantized_midi=self.quantized_midi,
+            shift_target=self.shift_target,
+            stretch_target=self.stretch_target,
         )

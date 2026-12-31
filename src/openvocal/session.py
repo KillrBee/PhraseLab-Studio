@@ -10,7 +10,7 @@ import numpy as np
 import soundfile as sf
 from scipy.ndimage import median_filter
 
-from . import NoteBlob, Project, separate
+from . import NoteBlob, Project, separate, routing, stems
 from . import audio_engine as dsp
 
 
@@ -80,13 +80,56 @@ def suggestions(x, v, s):
 
 
 class Session:
-    def __init__(self, path, stem="ai", progress=lambda msg: None):
+    @classmethod
+    def reopen(cls, path, progress=lambda msg: None):
+        obj = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        if obj.get("version") == 3:
+            ses = cls(obj["source"], "multistem", progress, sidecar=(path, obj))
+        else:
+            ses = cls(obj["source"], obj["stem"], progress)
+        ses.apply_recipe(obj)
+        return ses
+
+    def __init__(
+        self, path, stem="ai", progress=lambda msg: None, *, options=None, sidecar=None
+    ):
         self.path = Path(path).resolve()
         self.stem = str(stem)
         progress("Opening " + self.path.name)
         self.x, self.s = dsp.load(self.path)
         self.key = separate.key(self.x, self.s)
-        if self.stem == "ai":
+        self.parts = {}
+        self.separation = {}
+        self.active_target = None
+        if options is not None or sidecar is not None:
+            self.stem = "multistem"
+            if sidecar is not None:
+                project, recipe = sidecar
+                if recipe["key"] != self.key:
+                    raise ValueError("The source recording has changed.")
+                self.parts = routing.restore_sources(
+                    project, recipe["sources"], self.x, self.s
+                )
+                self.separation = recipe["separation"]
+                if (
+                    not isinstance(self.separation, dict)
+                    or self.separation.get("engine") not in stems.ENGINES
+                    or self.separation.get("profile") not in (*stems.PROFILES, "manual")
+                    or any(
+                        not isinstance(self.separation.get(field), list)
+                        or not all(
+                            isinstance(item, str) for item in self.separation[field]
+                        )
+                        for field in ["devices", "models"]
+                    )
+                ):
+                    raise ValueError("Invalid separation settings in this project.")
+            else:
+                self.parts, self.separation = stems.separate_mix(
+                    self.x, self.s, options, progress
+                )
+            self.v = self.parts["vocals"]
+        elif self.stem == "ai":
             self.v = separate.vocals(self.x, self.s, progress)
         elif self.stem == "solo":
             self.v = self.x
@@ -128,7 +171,7 @@ class Session:
         self.undos = []
         self.redos = []
         self.current = self.snapshot()
-        self.saved = self.signature()
+        self.saved = None if options is not None else self.signature()
         self.saved_mastering = self.mastering.copy()
         self.invalidate()
 
@@ -147,7 +190,15 @@ class Session:
         )
         return (
             [
-                (b.id, b.start_sample, b.end_sample, b.shift_semitones, b.stretch_ratio)
+                (
+                    b.id,
+                    b.start_sample,
+                    b.end_sample,
+                    b.shift_semitones,
+                    b.stretch_ratio,
+                    b.shift_target,
+                    b.stretch_target,
+                )
                 for b in notes
             ],
             json.dumps(ops, sort_keys=True),
@@ -180,6 +231,11 @@ class Session:
                         b=b.end_time,
                         kind="shift",
                         amount=b.shift_semitones,
+                        **(
+                            {"target": b.shift_target}
+                            if b.shift_target is not None
+                            else {}
+                        ),
                     )
                 )
             if abs(b.stretch_ratio - 1) > 0.00001:
@@ -189,16 +245,54 @@ class Session:
                         b=b.end_time,
                         kind="stretch",
                         amount=b.stretched_duration - b.duration,
+                        **(
+                            {"target": b.stretch_target}
+                            if b.stretch_target is not None
+                            else {}
+                        ),
                     )
                 )
         return notes + self.ops
+
+    def targeted(self, op):
+        if self.parts and self.active_target is not None:
+            return dict(op, target=copy.deepcopy(self.active_target))
+        return op
+
+    def capture_note_targets(self):
+        if not self.parts:
+            return
+        before = {b.id: b for b in self.current[0]}
+        for b in self.project.blobs:
+            prev = before.get(b.id)
+            if prev is None or b.shift_semitones != prev.shift_semitones:
+                b.shift_target = (
+                    copy.deepcopy(self.active_target) if b.shift_semitones else None
+                )
+            if prev is None or b.stretch_ratio != prev.stretch_ratio:
+                b.stretch_target = (
+                    copy.deepcopy(self.active_target) if b.stretch_ratio != 1 else None
+                )
+
+    def process(self, ops):
+        if self.parts:
+            return routing.process(self.parts, self.x, self.s, ops)
+        if any("target" in op for op in ops):
+            raise ValueError("Targeted edits require a multistem session.")
+        return dsp.render(self.x, self.v, self.s, ops)
 
     def commit(self):
         # Selecting an existing note should preserve redo history and the rendered preview.
         if self.signature() == self.signature(self.current):
             return False
         try:
-            dsp.validate(self.instructions(), self.s, len(self.x))
+            ops = self.instructions()
+            if self.parts:
+                routing.split(ops, self.parts, self.s, len(self.x))
+            else:
+                if any("target" in op for op in ops):
+                    raise ValueError("Open as stems to select individual sources.")
+                dsp.validate(ops, self.s, len(self.x))
         except Exception:
             self.restore(self.current)
             raise
@@ -217,7 +311,7 @@ class Session:
     def render(self):
         if self.preview is None:
             l = self.instructions()
-            y = dsp.render(self.x, self.v, self.s, l) if l else self.x
+            y = self.process(l) if l else self.x
             m = meter(y, self.s) if l else self.source
             self.preview = y
             self.level = m
@@ -225,6 +319,14 @@ class Session:
 
     def timeline(self):
         return timeline_for(self.instructions(), self.s)
+
+    def audition_stems(self, names, edited=True):
+        if not self.parts or not isinstance(names, list):
+            raise ValueError("Select stems.")
+        data = routing.process(
+            self.parts, self.x, self.s, self.instructions() if edited else [], names
+        )
+        return data, 0.96 / max(1, float(np.max(np.abs(data))))
 
     def audition(self, mode):
         if mode in ("A", "B"):
@@ -279,7 +381,7 @@ class Session:
         if path.suffix.lower() != ".ovp":
             raise ValueError("Use an .ovp project file")
         obj = dict(
-            version=2,
+            version=3 if self.parts else 2,
             declined=sorted(self.declined),
             mastering=self.mastering,
             key=self.key,
@@ -296,10 +398,21 @@ class Session:
                     amp=b.amplitude_envelope.tolist(),
                     shift=b.shift_semitones,
                     ratio=b.stretch_ratio,
+                    **(
+                        dict(
+                            shift_target=b.shift_target, stretch_target=b.stretch_target
+                        )
+                        if self.parts
+                        else {}
+                    ),
                 )
                 for b in self.project.blobs
             ],
         )
+        if self.parts:
+            obj["sources"] = routing.save_sources(path, self.parts, self.s)
+            obj["separation"] = self.separation
+            obj["active_target"] = self.active_target
         with tempfile.TemporaryDirectory(dir=path.parent) as d:
             p = Path(d) / "save"
             p.write_text(json.dumps(obj, allow_nan=False), encoding="utf8")
@@ -316,8 +429,16 @@ class Session:
             self.ops = copy.deepcopy(obj["ops"])
             self.commit()
             return
-        if obj.get("version") != 2 or obj["voice_key"] != self.voice_key:
+        if (
+            obj.get("version") != (3 if self.parts else 2)
+            or obj["voice_key"] != self.voice_key
+        ):
             raise ValueError("Session version or vocal file mismatch.")
+        if self.parts:
+            routing.destinations(
+                {"target": obj.get("active_target"), "kind": "gain"}, self.parts
+            )
+            self.active_target = copy.deepcopy(obj.get("active_target"))
         settings = obj.get("mastering", self.mastering)
         if not (
             isinstance(settings.get("master"), bool)
@@ -346,6 +467,13 @@ class Session:
                 and np.all((b.original_f0 > 0) & (b.original_f0 < 2000))
             ):
                 raise ValueError("Invalid note data")
+            if self.parts:
+                b.shift_target = n.get("shift_target")
+                b.stretch_target = n.get("stretch_target")
+                for target in (b.shift_target, b.stretch_target):
+                    routing.destinations(
+                        {"target": target, "kind": "shift"}, self.parts
+                    )
             notes.append(b)
         if len({b.id for b in notes}) != len(notes) or any(
             b.start_sample < a.end_sample for a, b in zip(notes, notes[1:])
@@ -389,5 +517,5 @@ def timeline_for(ops, s):
             round(o["amount"] * s),
         )
         for o in ops
-        if o["kind"] in ("pause", "stretch")
+        if o["kind"] in ("pause", "stretch") and o.get("target") in (None, "mix")
     )

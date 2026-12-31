@@ -402,7 +402,7 @@ def decide(session, item, choice, weight=100):
         return False
     new = [op for op in session.ops if op.get("proposal") != item.id]
     if choice == "Accepted":
-        new.append(item.trial(weight))
+        new.append(session.targeted(item.trial(weight)))
     session.ops = new
     session.declined.discard(item.id)
     if choice == "Rejected":
@@ -432,7 +432,11 @@ def compare(session, item, weight=100):
     """Use the export renderer. Only the selected proposal may differ between A and B."""
     edits = session.instructions()
     left = [op for op in edits if op.get("proposal") != item.id]
-    right = edits if len(left) != len(edits) else edits + [item.trial(weight)]
+    right = (
+        edits
+        if len(left) != len(edits)
+        else edits + [session.targeted(item.trial(weight))]
+    )
     region = item.context(session)
 
     def prepare(ops):
@@ -441,7 +445,7 @@ def compare(session, item, weight=100):
             if ops == edits and session.preview is not None:
                 data = session.preview
             else:
-                data = dsp.render(session.x, session.v, session.s, ops)
+                data = session.process(ops)
         plan = timeline_for(ops, session.s)
         a, b = [map_time(round(t * session.s), plan) for t in region]
         if not 0 <= a < b <= len(data):

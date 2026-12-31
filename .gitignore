@@ -92,3 +92,8 @@ OpenVocal-Tutorial-Project.zip
 .env
 .env.*
 !.env.example
+
+# Local multistem weights and project sidecars
+*.th
+*.ovp.stems/
+/PhraseLab-Benchmark/

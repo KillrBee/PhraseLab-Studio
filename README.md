@@ -1,8 +1,20 @@
 # PhraseLab Studio
 
+## Multistem editing on Windows
+
+Separate a recording into four or six stems. Edit one instrument, a group of stems or the full mix. **Adaptive studio** selects models based on the recording. **Full hybrid** separates vocals, drums, bass, guitar, piano and other sounds.
+
+1. Clone this repository or extract the [source ZIP](https://github.com/KillrBee/PhraseLab-Studio/archive/refs/heads/main.zip). Install [uv](https://docs.astral.sh/uv/) and [FFmpeg](https://ffmpeg.org/download.html) with the Rubber Band filter. Put both on PATH.
+2. For NVIDIA GPUs on Windows x64, run **Check-PhraseLab-GPUs.cmd** to verify CUDA inference and cache the seven model files. Then run **Start-PhraseLab-Stems.cmd**. For CPU processing, skip the GPU check and run `.\Start-PhraseLab-Stems.cmd --cpu` in PowerShell.
+3. Choose **Open stems**, select your recording and click **Separate**. Select the stems you want to edit or choose **Full mix**.
+
+See [the multistem guide](STEMS.md) for device selection, offline use, project files and test results.
+
+## Vocal editing
+
 **Edit a vocal performance in the context of the whole mix.** Give a line more room, soften a sharp consonant, or bring a buried word forward. Listen to the change against the original and keep the take you started with.
 
-PhraseLab Studio is the successor to [OpenVocal](https://github.com/KillrBee/OpenVocal). Development, [issues](https://github.com/KillrBee/PhraseLab-Studio/issues) and [pull requests](https://github.com/KillrBee/PhraseLab-Studio/pulls) now live here. The Windows application still identifies itself as **OpenVocal 0.3**. The launcher, Python package and `.ovp` session format remain compatible.
+PhraseLab Studio is the successor to [OpenVocal](https://github.com/KillrBee/OpenVocal). Development, [issues](https://github.com/KillrBee/PhraseLab-Studio/issues) and [pull requests](https://github.com/KillrBee/PhraseLab-Studio/pulls) now live here. The Python package retains its OpenVocal name. Open older projects in this edition. Use the multistem edition to reopen new version 3 projects.
 
 | What you hear | What to try | What changes |
 | --- | --- | --- |
@@ -13,7 +25,7 @@ PhraseLab Studio is the successor to [OpenVocal](https://github.com/KillrBee/Ope
 
 Start with a stereo mix, an aligned vocal stem plus mix, or a solo vocal. The production assistant suggests edits for you to audition. Audio processing runs locally. Save decisions separately from the recording and export a new 24-bit WAV or FLAC.
 
-## Start on Windows
+## Original vocal-only Windows launcher
 
 1. Install [uv](https://docs.astral.sh/uv/) and a build of [FFmpeg](https://ffmpeg.org/download.html) that includes the Rubber Band filter. Put both on PATH.
 2. [Download the source ZIP](https://github.com/KillrBee/PhraseLab-Studio/archive/refs/heads/main.zip) and extract it, or clone this repository.
@@ -38,9 +50,9 @@ The analysis uses the original audio so its locations stay stable as you edit. C
 
 ## Audio sources
 
-The supported setup is Windows x64. The launcher installs Python 3.13 and packages into %TEMP%\OpenVocalWin on demand. Setup requires a network connection. After setup the editor works locally. Clearing temporary files can require another setup and analysis.
+The original OpenVocal launcher on Windows x64 installs Python 3.13 and packages into %TEMP%\OpenVocalWin on demand. Setup requires a network connection. After setup the editor works locally. Clearing temporary files can require another setup and analysis.
 
-- **Open mix** uses a cached vocal or separates the mix on the CPU. The first separation downloads and verifies a 67 MB UVR MDX-Net Voc FT model from the public UVR model repository. The model and floating point vocal cache live in %TEMP%\PhraseLabAudio. Audio stays on this computer. Allow several minutes for a fresh separation.
+- **Open mix** uses a cached vocal or runs MDX on the chosen launcher's devices. The first separation downloads and verifies a 67 MB UVR MDX-Net Voc FT model from the public UVR model repository. The model and floating point vocal cache live in %TEMP%\PhraseLabAudio. Audio stays on this computer. Allow several minutes for a fresh separation.
 - **File > Open mix with aligned vocal stem** bypasses separation. Select the stereo mix followed by a vocal at the same sample rate and length. Match the vocal level, polarity and exact start time to the mix. The editor can check length and rate only.
 - **Open solo** treats the whole recording as a vocal. Use this for an isolated lead. Mono is duplicated to stereo. The editor accepts files from one second to 15 minutes, 16 to 96 kHz.
 
@@ -75,7 +87,7 @@ Local tutorial files, cue sheets and recordings are distributed separately. If y
 
 ## Implementation and tests
 
-The desktop uses PyQt6 with sounddevice output, local ONNX separation, Praat pitch tracking and overlap-add vocal editing, FFmpeg Rubber Band linked stereo stretch and EBU R128 analysis. Pitch processing changes the center component of the vocal and preserves stereo difference. The editor caches rendered audio for playback. The Rust prototype remains for reference. It requires neither Rust nor CUDA. It does not provide polyphonic note separation, an independent formant editor, live tracking effects or a DAW plug-in.
+The desktop uses PyQt6 with sounddevice output, local ONNX separation, Praat pitch tracking and overlap-add vocal editing, FFmpeg Rubber Band linked stereo stretch and EBU R128 analysis. Pitch processing changes the center component of the vocal and preserves stereo difference. The editor caches rendered audio for playback. The Rust prototype remains for reference. CPU mode requires neither Rust nor CUDA. It does not provide polyphonic note separation, an independent formant editor, live tracking effects or a DAW plug-in.
 
 Run these commands in PowerShell from the root of this repository.
 
